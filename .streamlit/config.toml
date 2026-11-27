@@ -1,0 +1,28 @@
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#5b4cf0"
+backgroundColor = "#f6f6fb"
+secondaryBackgroundColor = "#f3f2fa"
+textColor = "#16152b"
+borderColor = "#e3e2ee"
+linkColor = "#5b4cf0"
+font = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+headingFont = "'Plus Jakarta Sans':https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+headingFontWeights = [800, 700, 700, 600, 600, 600]
+baseRadius = "12px"
+buttonRadius = "full"
+linkUnderline = false
+showSidebarBorder = false
+metricValueFontSize = "2rem"
+metricValueFontWeight = 800
+dataframeHeaderBackgroundColor = "#f1f0fa"
+dataframeBorderColor = "#e3e2ee"
+
+[server]
+maxUploadSize = 5
+
+[browser]
+gatherUsageStats = false
