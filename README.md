@@ -1,97 +1,164 @@
-# Fitly
+# Fitly — AI Job Match Assistant
 
-An AI JobMatch Agent.
+Fitly helps job seekers in India find relevant openings and understand how those roles align with their skills. It combines live job discovery, semantic retrieval, profile-aware ranking, resume parsing, and a tool-using AI assistant in a Streamlit application backed by a FastAPI service.
 
-Job search over live openings in India, with embedding re-ranking, a hybrid match score, and a Gemini tool-calling agent. Match scores are an experimental formula, not a hiring decision.
+> Match scores are experimental ranking signals to help explore listings. They are not hiring decisions or predictions of interview success.
 
-## Run it locally
+## Highlights
 
-From the project root:
+- **Live job discovery:** Fetches openings from JobsForce India and, when configured, Google Jobs through SerpApi. Results from available sources are merged and ranked together; a source failure does not prevent another source from responding.
+- **Semantic and profile-aware ranking:** Uses `sentence-transformers/all-MiniLM-L6-v2` embeddings with FAISS for semantic similarity. The optional hybrid score combines semantic similarity, skill overlap, and role relevance (default weights: 0.60 / 0.30 / 0.10).
+- **Personalized recommendations and skill gaps:** Save a candidate profile to find roles for that profile and compare its listed skills with a job's requirements.
+- **Resume-to-profile workflow:** Upload PDF, DOCX, or TXT resumes (up to 5 MB) to create an editable profile draft. Parsing uses Gemini when configured or a local rules-based parser; the draft is saved only after the user reviews and submits it.
+- **Tool-using assistant:** A Gemini model can call backend tools to search jobs, recommend roles, inspect job details, analyze skill gaps, and read the saved profile. The API returns its tool trace and cited job IDs.
+- **Search evaluation:** Compare keyword, semantic, and hybrid search with Precision@5 and Recall@5 on a small, hand-labeled set of fictional postings.
 
-```bash
-source .venv/bin/activate
-pip install -r backend/requirements.txt
-pip install -r frontend/requirements.txt
+## Application walkthrough
+
+The Streamlit app provides five pages:
+
+1. **Find jobs** — search current openings and sort by semantic match or profile match.
+2. **For you** — get recommendations based on a saved candidate profile.
+3. **Profile** — manage target roles and skills, or import a resume as a draft.
+4. **Assistant** — ask for job searches, recommendations, job details, and skill comparisons.
+5. **Search quality** — run the labeled evaluation set and inspect per-query results.
+
+## Architecture
+
+```text
+┌──────────────────────────┐       HTTP        ┌──────────────────────────┐
+│ Streamlit web application│ ─────────────────▶│ FastAPI application      │
+│ frontend/streamlit_app.py│                    │ backend/app/             │
+└──────────────────────────┘                    └────────────┬─────────────┘
+                                                            │
+                       ┌────────────────────────────────────┼────────────────────────┐
+                       │                                    │                        │
+                 Job providers                      SQLite + SQLAlchemy       Gemini API
+           JobsForce India / SerpApi              profiles, jobs, usage     optional agent
+                                                            │
+                                            MiniLM embeddings + FAISS
 ```
 
-The first install downloads PyTorch because sentence-transformers needs it. That download is large.
+The live search flow fetches candidate listings from configured providers, merges them, ranks the combined set, and stores results in SQLite for detail and skill-gap views. A separate fictional practice dataset backs the baseline search routes and evaluation page; it is not presented as live inventory.
 
-Terminal 1, API:
+### Technology
 
-```bash
-cd backend
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+| Area | Technologies |
+|---|---|
+| Frontend | Python, Streamlit |
+| API | Python, FastAPI, Pydantic |
+| Persistence | SQLAlchemy, SQLite |
+| Retrieval and ranking | Sentence Transformers (MiniLM), FAISS, NumPy |
+| AI assistant and resume extraction | Google Gemini via `google-genai` (optional) |
+| Job data | JobsForce India; Google Jobs via SerpApi (optional) |
+| Packaging | Docker Compose |
+
+## Run locally
+
+Python 3.12 is recommended. The first retrieval/model use downloads MiniLM model files, and installing Sentence Transformers also installs PyTorch.
+
+Create and activate an environment from the project root, then install both dependency sets:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r backend/requirements.txt
+python -m pip install -r frontend/requirements.txt
 ```
 
-Open [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs).
+Start the API and UI in separate terminals from the project root:
 
-Terminal 2, UI:
-
-```bash
-streamlit run frontend/streamlit_app.py
+```powershell
+python -m uvicorn app.main:app --reload --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
-Tests:
-
-```bash
-cd backend
-pytest
+```powershell
+python -m streamlit run frontend/streamlit_app.py
 ```
 
-The retrieval tests download `sentence-transformers/all-MiniLM-L6-v2` on the first run.
+Open the Streamlit URL printed in the second terminal (normally `http://localhost:8501`). The API's interactive documentation is at [http://localhost:8000/docs](http://localhost:8000/docs). The frontend defaults to `http://127.0.0.1:8000`; set `API_BASE_URL` to change it.
 
-## Gemini
+### Optional API keys
 
-Copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY`, plus `SERPAPI_API_KEY` if you want Google Jobs. Search, ranking, and the evaluation metrics run without either key. `POST /agent/chat` returns 503 until the key is present.
+The app can run without external AI or SerpApi credentials. JobsForce searches and the local resume parser do not require either key. Without `GEMINI_API_KEY`, the assistant is unavailable and resume parsing uses local rules.
 
-The model name defaults to `gemini-3.8-flash`, which is the model named in the current `google-genai` SDK examples. Override it with `GEMINI_MODEL` if your key uses a different one.
+Set optional values in the environment or in `backend/.env`:
 
-## Docker
+```dotenv
+GEMINI_API_KEY=your_gemini_key
+GEMINI_MODEL=gemini-3.8-flash
+SERPAPI_API_KEY=your_serpapi_key
+```
 
-The image was not built in the initial setup. The first backend image is large because it installs PyTorch.
+SerpApi enables Google Jobs as an additional source. Its configured daily and monthly limits default to 20 and 250 new searches; cached repeat searches do not consume another search. Never commit real API keys.
+
+### Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-The API is on port 8000 and Streamlit is on port 8501.
+The compose configuration exposes the API on port 8000 and Streamlit on port 8501. The backend image includes the ML dependencies and can take time and disk space to build.
 
-## Job sources
+## API overview
 
-`POST /search/live` asks every configured source in parallel, merges the candidates, and re-ranks them together by embedding similarity, or by the hybrid formula with `"ranking": "hybrid"`. Each result keeps `provider_rank`, its position at its own source, and `publisher`, the site that published it.
+FastAPI exposes interactive OpenAPI docs at `/docs`. Main routes include:
 
-| Source | Key | Candidates per search | Notes |
-|---|---|---|---|
-| [JobsForce India](https://jobsforceindia.com/developers) | None | 20 | Skills come from the API. Roles are recruited for confidential clients. |
-| [Google Jobs via SerpApi](https://serpapi.com/google-jobs-api) | `SERPAPI_API_KEY` | 10 | Includes postings first published on LinkedIn, Naukri, Indeed, and others. Uses one search from the SerpApi monthly quota. |
+| Route | Purpose |
+|---|---|
+| `POST /search/live` | Search configured live job sources and rank merged results |
+| `POST /recommendations` | Find and rank live jobs for the saved profile |
+| `POST /skill-gap` | Compare profile skills with a selected job |
+| `POST /profile/resume` | Parse a resume into an unsaved profile draft |
+| `GET`, `POST`, `PUT /profile` | Read or save the candidate profile |
+| `POST /agent/chat` | Run a Gemini tool-calling assistant request |
+| `POST /search/keyword`, `/search/semantic`, `/search/hybrid` | Search the practice dataset for baseline comparison |
+| `POST /evaluation/run` | Evaluate search approaches on labeled practice queries |
+| `GET /health` | Check API availability |
 
-LinkedIn and Naukri are not called directly. Neither offers a public job search API, and both forbid scraping. Google Jobs lists their postings, and each card links to the original site.
+## Resume-ready project description
 
-Google Jobs has no skills field. Skills for those jobs are found by matching a fixed vocabulary in `app/sources/skills.py` against the posting text, and the job is flagged `skills_inferred` so the UI says so.
+Use only the bullets that accurately reflect your own contribution:
 
-New Google searches are capped by `SERPAPI_DAILY_LIMIT` (default 20) and `SERPAPI_MONTHLY_LIMIT` (default 250, the free plan). The counts live in the `api_usage` table, so a restart does not reset them. A repeat of a search from the last 15 minutes is served from cache and not counted. When a cap is reached, Google Jobs reports the limit and JobsForce still answers.
+- Built **Fitly**, a full-stack job discovery and matching app with a Streamlit client and FastAPI backend, integrating live job sources and a persistent SQLite data layer.
+- Implemented semantic retrieval with Sentence Transformers and FAISS, plus a configurable hybrid ranking formula using semantic similarity, role relevance, and skill overlap.
+- Integrated a Gemini tool-calling assistant for job search and profile analysis, and a resume upload flow that creates editable candidate profile drafts.
+- Added a labeled search evaluation workflow with Precision@5 and Recall@5 metrics, alongside Docker Compose configuration for local deployment.
 
-If one source fails or has no key, the others still return results and the response reports each source's status. The API returns 502 only when every configured source fails.
+## Project structure
 
-Live rows are deleted 24 hours after they are fetched, because providers ask callers not to keep their data for long. The clients verify TLS against the operating system's trust store through `truststore`, so they also work on networks that install their own root certificate.
+```text
+backend/app/       API routes, schemas, models, services, retrieval, agent, resume parsing
+backend/tests/     Backend unit and integration tests
+frontend/          Streamlit application and visual assets
+data/              Local SQLite database and generated retrieval artifacts
+docker/            Backend and frontend Dockerfiles
+docs/              Learning notes, technical audit, and ranking report
+docker-compose.yml Local multi-service configuration
+```
 
-## Resume upload
+## Testing
 
-`POST /profile/resume` takes a PDF, DOCX, or TXT file up to 5 MB and returns a draft profile. It saves nothing: the UI fills the profile form with the draft, the user corrects it, and `POST /profile` saves it. The file is read in memory and discarded.
+Run the backend test suite from the backend directory:
 
-With `GEMINI_API_KEY` set, Gemini extracts the fields as structured output, and any skill the resume text does not contain is removed and reported. Without a key, or with `method=rules`, a local parser reads section headings and matches a fixed skill vocabulary; it misses more. Scanned PDFs have no text layer and are rejected, because this project does not run OCR.
+```powershell
+cd backend
+python -m pytest
+```
 
-## Practice dataset
+Retrieval tests may download the MiniLM model on their first run. Provider and Gemini tests use test doubles; they do not validate current third-party API behavior.
 
-32 fictional jobs with 26 hand-labeled queries remain in the database for one purpose: Precision@5 and Recall@5 need known relevant answers, and live jobs have none. Only the evaluation page and the baseline routes `/search/keyword`, `/search/semantic`, and `/search/hybrid` use them. Search, recommendations, job detail, skill gap, and the assistant use live jobs.
+## Known scope and limitations
 
-## What is in the box
+- Live search depends on the configured providers' candidate retrieval. Semantic ranking reorders those candidates; it does not search every job listing on the web.
+- Google Jobs is accessed through SerpApi. LinkedIn and Naukri are not queried directly; Google Jobs may link to listings on those sites.
+- Google Jobs does not provide a skills field here, so skills are inferred from posting text and marked as inferred.
+- Resume parsing does not run OCR; scanned PDFs without a text layer are not supported.
+- The evaluation corpus is small and fictional. Its metrics are useful for comparing this fixed sample, not for claiming general search quality.
+- The assistant requires a Gemini API key. Its match and answer quality depends on the model and the information available in job postings and the saved profile.
 
-- FastAPI, Pydantic, SQLAlchemy, and SQLite
-- Live jobs from two sources, re-ranked with MiniLM embeddings in FAISS
-- Hybrid score: `semantic * (0.60 + 0.30 * skill + 0.10 * role)`, explained in `docs/RANKING_FIX_REPORT.md`
-- A Gemini agent with five real tools, then a structured answer checked against the retrieved ids
-- Precision@5 and Recall@5 on the labeled practice set
-- A Streamlit client that calls the API
+## Further reading
 
-Read `docs/LEARNING.md` for the phase-by-phase explanation and the interview questions.
+- [Learning guide](docs/LEARNING.md)
+- [Technical audit](docs/TECHNICAL_AUDIT.md)
+- [Ranking report](docs/RANKING_FIX_REPORT.md)
