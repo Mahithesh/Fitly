@@ -7,6 +7,7 @@ Live rows are deleted after LIVE_RETENTION because providers ask callers
 not to keep their data for long.
 """
 
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -16,11 +17,13 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models.candidate import CandidateProfile
 from app.models.job import Job
-from app.retrieval.index import JobIndex
+from app.retrieval.index import EmbeddingModelUnavailable, JobIndex
 from app.schemas.search import FORMULA, LiveSearchQuery, LiveSearchResponse, SourceStatus
-from app.services.search import search_hybrid, search_semantic
+from app.services.search import search_hybrid, search_keyword, search_semantic
 from app.sources import google_jobs, jobsforce
 from app.sources.common import LiveBatch, LiveSourceError
+
+logger = logging.getLogger(__name__)
 
 LIVE_RETENTION = timedelta(hours=24)
 SOURCES = (jobsforce, google_jobs)
@@ -167,11 +170,13 @@ def live_search(
     jobs = [job for job, _ in stored]
     provider_ranks = {job.id: rank for job, rank in stored}
     rank_text = rank_query or payload.query
+    ranking = payload.ranking
+    fallback_note = ""
     base = {
         "query": payload.query,
         "rank_query": rank_text,
         "location": payload.location,
-        "ranking": payload.ranking,
+        "ranking": ranking,
         "sources": statuses,
         "candidates_fetched": len(jobs),
     }
@@ -184,34 +189,45 @@ def live_search(
 
     # A fresh in-memory index for just these candidates.
     candidate_index = JobIndex(persist=False)
-    if payload.ranking == "hybrid":
-        settings = get_settings()
-        ranked = search_hybrid(
-            candidate_index,
-            jobs,
-            rank_text,
-            payload.limit,
-            profile,
-            settings.semantic_weight,
-            settings.skill_weight,
-            settings.role_weight,
-        )
-        formula = FORMULA
-    else:
-        ranked = search_semantic(candidate_index, jobs, rank_text, payload.limit)
+    try:
+        if payload.ranking == "hybrid":
+            settings = get_settings()
+            ranked = search_hybrid(
+                candidate_index,
+                jobs,
+                rank_text,
+                payload.limit,
+                profile,
+                settings.semantic_weight,
+                settings.skill_weight,
+                settings.role_weight,
+            )
+            formula = FORMULA
+        else:
+            ranked = search_semantic(candidate_index, jobs, rank_text, payload.limit)
+            formula = None
+    except EmbeddingModelUnavailable as exc:
+        logger.warning("Embedding model unavailable; using keyword ranking: %s", exc)
+        ranked = search_keyword(jobs, rank_text, payload.limit)
+        ranking = "keyword"
+        base["ranking"] = ranking
         formula = None
+        fallback_note = "The embedding model was unavailable, so results use keyword matching instead."
 
     results = []
     for hit in ranked.results:
         hit.provider_rank = provider_ranks.get(hit.job.id)
         results.append(hit)
     used = ", ".join(f"{status.label} ({status.candidates})" for status in statuses if status.status == "ok")
+    note = (
+        f"{len(jobs)} candidates came from {used}. They were re-ranked together here by "
+        f"{ranking} score. provider_rank is each job's position at its own source."
+    )
+    if fallback_note:
+        note = f"{note} {fallback_note}"
     return LiveSearchResponse(
         **base,
-        note=(
-            f"{len(jobs)} candidates came from {used}. They were re-ranked together here by "
-            f"{payload.ranking} score. provider_rank is each job's position at its own source."
-        ),
+        note=note,
         formula=formula,
         results=results,
     )

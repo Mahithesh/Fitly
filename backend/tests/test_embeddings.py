@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 
@@ -28,7 +31,7 @@ def test_index_scores_are_cosine_similarity(model):
         assert pairs[job.id] == pytest.approx(expected, abs=1e-5)
 
 
-def test_faiss_positions_map_back_to_job_ids(model):
+def test_index_positions_map_back_to_job_ids(model):
     jobs = [
         make_job(42, "Data Analyst", ["SQL", "Tableau"], description="Build Tableau dashboards from SQL."),
         make_job(7, "Machine Learning Engineer, Computer Vision", ["PyTorch", "OpenCV"],
@@ -39,6 +42,30 @@ def test_faiss_positions_map_back_to_job_ids(model):
     assert index.search(jobs, "object detection with PyTorch", 1)[0][0] == 7
     assert index.search(jobs, "Tableau dashboards", 1)[0][0] == 42
     assert index._ids == [7, 19, 42]
+
+
+def test_numpy_search_fallback_when_faiss_is_unavailable(monkeypatch):
+    monkeypatch.setitem(sys.modules, "faiss", None)
+    monkeypatch.setattr("app.retrieval.index.get_embedding_model", lambda: SimpleNamespace(max_seq_length=256))
+    monkeypatch.setattr("app.retrieval.index.token_count", lambda text: 1)
+
+    def encode(_index, texts):
+        return np.asarray(
+            [[0, 1] if "object detection" in text.lower() else [1, 0] for text in texts],
+            dtype=np.float32,
+        )
+
+    monkeypatch.setattr(JobIndex, "_encode", encode)
+    jobs = [
+        make_job(42, "Data Analyst", ["SQL", "Tableau"], description="Build Tableau dashboards from SQL."),
+        make_job(7, "Machine Learning Engineer", ["PyTorch"], description="Train object detection models."),
+    ]
+
+    index = JobIndex(persist=False)
+    hits = index.search(jobs, "object detection with PyTorch", 1)
+
+    assert hits[0][0] == 7
+    assert index._index.ntotal == 2
 
 
 def test_index_rebuilds_when_jobs_change_and_is_deterministic(model):

@@ -8,6 +8,7 @@ import pytest
 from app.sources import google_jobs, jobsforce
 from app.sources.common import LiveSourceError, relative_date
 from app.sources.skills import skills_in
+from app.retrieval.index import EmbeddingModelUnavailable, JobIndex
 
 REAL_GOOGLE_FETCH = google_jobs.fetch_search
 
@@ -198,6 +199,23 @@ def test_live_search_merges_and_reranks_both_sources(client, stub_jobsforce, stu
     publishers = {hit["job"]["publisher"] for hit in body["results"]}
     assert {"JobsForce India", "LinkedIn", "Naukri.com"} <= publishers
     assert all(hit["job"]["is_synthetic"] is False for hit in body["results"])
+
+
+def test_live_search_uses_keyword_fallback_when_embeddings_are_unavailable(
+    client, stub_jobsforce, monkeypatch
+):
+    def unavailable(*args, **kwargs):
+        raise EmbeddingModelUnavailable("native dependency unavailable")
+
+    monkeypatch.setattr(JobIndex, "search", unavailable)
+    response = client.post("/search/live", json={"query": "computer vision"})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ranking"] == "keyword"
+    assert body["formula"] is None
+    assert "keyword matching instead" in body["note"]
+    assert any(hit["job"]["title"] == "Computer Vision Engineer" for hit in body["results"])
 
 
 def test_google_without_a_key_is_skipped(client, stub_jobsforce):

@@ -51,6 +51,7 @@ def inject_styles() -> None:
         """
         <style>
         .stApp {
+          color-scheme: light; color: #252147;
           background:
             radial-gradient(720px 380px at 8% -8%, rgba(109, 92, 245, 0.16), transparent 70%),
             radial-gradient(640px 360px at 96% 0%, rgba(14, 165, 233, 0.12), transparent 70%),
@@ -60,8 +61,23 @@ def inject_styles() -> None:
         [data-testid="stHeader"] {
           background: rgba(255, 255, 255, 0.72); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
           border-bottom: 1px solid rgba(227, 226, 238, 0.8);
+          color: #4c3fd6;
+        }
+        [data-testid="stHeader"] button { color: #5b4cf0 !important; }
+        [data-testid="stHeader"] button svg { color: inherit; }
+        [data-testid="stTopNavLink"], [data-testid="stTopNavLink"] * {
+          color: #4c3fd6 !important;
+        }
+        [data-testid="stTopNavLink"][aria-current="page"] {
+          background: rgba(109, 92, 245, 0.12) !important; border-radius: 12px;
+        }
+        [data-testid="stTopNavLink"]:hover {
+          background: rgba(109, 92, 245, 0.08) !important; border-radius: 12px;
         }
         [data-testid="stMainBlockContainer"] { max-width: 1040px; padding-top: 4.6rem; padding-bottom: 3rem; }
+        [data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3 {
+          color: #4c3fd6 !important;
+        }
 
         /* Buttons */
         button[data-testid^="stBaseButton"], a[data-testid^="stBaseLinkButton"] { font-weight: 600; transition: all 0.18s ease; }
@@ -85,18 +101,38 @@ def inject_styles() -> None:
         button[data-testid^="stBaseButton-secondary"]:hover, a[data-testid="stBaseLinkButton-secondary"]:hover {
           border-color: #c9c4f5; color: #5b4cf0; background: #fbfaff;
         }
+        .stApp button[data-variant="pills"] {
+          background: #fff !important; border: 1px solid #d9d4fb !important; border-radius: 999px !important;
+          color: #4c3fd6 !important; box-shadow: 0 1px 2px rgba(64, 48, 180, 0.08);
+        }
+        .stApp button[data-variant="pills"] * { color: #4c3fd6 !important; }
+        .stApp button[data-variant="pills"]:hover {
+          background: #f5f3ff !important; border-color: #a9a0f4 !important;
+        }
+        .stApp button[data-variant="pills"][aria-checked="true"] {
+          background: #eeebff !important; border-color: #8b7cf8 !important;
+        }
 
         /* Inputs: one border, on Streamlit's wrapper */
-        div[data-baseweb="input"], div[data-baseweb="textarea"], div[data-baseweb="select"] > div {
+        div[data-baseweb="input"], div[data-baseweb="textarea"], div[data-baseweb="select"] > div,
+        [data-testid="stTextInputRootElement"], [data-testid="stTextAreaRootElement"],
+        [data-testid="stSelectbox"] [role="group"] {
           background: #fff !important; border: 1px solid #e3e2ee !important; border-radius: 14px !important;
           box-shadow: none !important; transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
         div[data-baseweb="input"]:focus-within, div[data-baseweb="textarea"]:focus-within,
-        div[data-baseweb="select"] > div:focus-within {
+        div[data-baseweb="select"] > div:focus-within, [data-testid="stTextInputRootElement"]:focus-within,
+        [data-testid="stTextAreaRootElement"]:focus-within, [data-testid="stSelectbox"] [role="group"]:focus-within {
           border-color: #8b7cf8 !important; box-shadow: 0 0 0 4px rgba(109, 92, 245, 0.14) !important;
         }
-        div[data-baseweb="input"] > div, div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea {
+        div[data-baseweb="input"] > div, div[data-baseweb="input"] input, div[data-baseweb="textarea"] textarea,
+        [data-testid="stTextInputField"], [data-testid="stTextAreaRootElement"] textarea,
+        [data-testid="stSelectbox"] input[role="combobox"] {
           background: transparent !important; border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+          color: #252147 !important; caret-color: #5b4cf0;
+        }
+        [data-testid="stTextInputField"]::placeholder, [data-testid="stTextAreaRootElement"] textarea::placeholder {
+          color: #77758d !important; opacity: 1;
         }
         [data-testid="stForm"] { border: 0; padding: 0; }
         [data-testid="stMultiSelectTagsContainer"] [data-tag] {
@@ -121,9 +157,9 @@ def inject_styles() -> None:
           background: rgba(109, 92, 245, 0.09); color: #5b4cf0; font-size: 0.8rem; font-weight: 700; margin-bottom: 0.9rem;
         }
         .jm-eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2); }
-        .jm-hero { font-size: clamp(2.3rem, 5vw, 3.5rem); font-weight: 800; line-height: 1.04; letter-spacing: -0.045em; margin: 0 0 0.7rem; }
-        .jm-grad { background: linear-gradient(110deg, #5b4cf0 10%, #b65ae6 60%, #0ea5e9 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-        .jm-title { font-size: 2.2rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 0.4rem; }
+        .jm-hero { color: #4c3fd6; font-size: clamp(2.3rem, 5vw, 3.5rem); font-weight: 800; line-height: 1.04; letter-spacing: -0.045em; margin: 0 0 0.7rem; }
+        .jm-grad { display: inline-block; background: linear-gradient(110deg, #5b4cf0 10%, #b65ae6 60%, #0ea5e9 100%); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent; }
+        .jm-title { color: #4c3fd6; font-size: 2.2rem; font-weight: 800; letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 0.4rem; }
         .jm-lede { color: #5f5d7a; font-size: 1.06rem; max-width: 38rem; margin-bottom: 1.5rem; line-height: 1.55; }
 
         /* Job cards */
@@ -361,6 +397,8 @@ def results_summary(body: dict, what: str) -> None:
         f'<div class="jm-summary"><span><b>{count} jobs</b> {esc(what)}{esc(where)}</span><small>{esc(sources)}</small></div>',
         unsafe_allow_html=True,
     )
+    if body.get("ranking") == "keyword":
+        st.warning("Embedding-based ranking is unavailable; these results are ranked by keyword matches.")
     if any(source["status"] == "failed" for source in body["sources"]):
         down = ", ".join(source["label"] for source in body["sources"] if source["status"] == "failed")
         st.caption(f"{down} didn't respond, so results may be incomplete.")

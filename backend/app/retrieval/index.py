@@ -4,10 +4,10 @@ An embedding is a list of numbers that stands in for a piece of text.
 Two texts with similar meaning get vectors that point in a similar direction.
 Cosine similarity measures that angle. It does not read the words again.
 
-FAISS is the library that stores those vectors and finds the nearest ones.
-IndexFlatIP computes the inner product against every stored vector. After the
-vectors are normalized to length 1, inner product and cosine similarity are
-the same number. Thirty-two jobs do not need a faster approximate index.
+FAISS stores those vectors and finds the nearest ones when its native library
+is available. A NumPy exact-search fallback keeps small job sets working when
+FAISS cannot load. With normalized vectors, inner product and cosine
+similarity are the same number. Thirty-two jobs do not need an approximate index.
 """
 
 from __future__ import annotations
@@ -29,6 +29,21 @@ os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 logger = logging.getLogger(__name__)
 
 UNSPECIFIED = {"", "unspecified", "not specified"}
+
+
+class EmbeddingModelUnavailable(RuntimeError):
+    """Raised when the embedding model or one of its native dependencies cannot load."""
+
+
+class _NumpyIndex:
+    def __init__(self, vectors: np.ndarray) -> None:
+        self.vectors = vectors
+        self.ntotal = vectors.shape[0]
+
+    def search(self, queries: np.ndarray, limit: int) -> tuple[np.ndarray, np.ndarray]:
+        scores = queries @ self.vectors.T
+        positions = np.argsort(-scores, axis=1, kind="stable")[:, :limit]
+        return np.take_along_axis(scores, positions, axis=1), positions
 
 
 def embedding_text(job: Job) -> str:
@@ -78,11 +93,16 @@ def get_embedding_model():
     if _model is None:
         with _model_lock:
             if _model is None:
-                from sentence_transformers import SentenceTransformer
+                try:
+                    from sentence_transformers import SentenceTransformer
 
-                name = get_settings().embedding_model_name
-                logger.info("Loading embedding model %s", name)
-                _model = SentenceTransformer(name)
+                    name = get_settings().embedding_model_name
+                    logger.info("Loading embedding model %s", name)
+                    _model = SentenceTransformer(name)
+                except ImportError as exc:
+                    raise EmbeddingModelUnavailable(
+                        "The embedding model or one of its dependencies could not be imported."
+                    ) from exc
     return _model
 
 
@@ -128,8 +148,6 @@ class JobIndex:
         return pairs
 
     def _rebuild(self, jobs: list[Job]) -> None:
-        import faiss
-
         ordered = sorted(jobs, key=lambda job: job.id)
         if not ordered:
             self._index = None
@@ -154,12 +172,18 @@ class JobIndex:
                 limit,
             )
         vectors = np.ascontiguousarray(self._encode(texts))
-        index = faiss.IndexFlatIP(vectors.shape[1])
-        index.add(vectors)
+        try:
+            import faiss
+        except ImportError as exc:
+            logger.warning("FAISS could not load; using exact NumPy search: %s", exc)
+            index = _NumpyIndex(vectors)
+        else:
+            index = faiss.IndexFlatIP(vectors.shape[1])
+            index.add(vectors)
         self._index = index
         self._ids = [job.id for job in ordered]
         self._stale = False
-        if self.persist:
+        if self.persist and not isinstance(index, _NumpyIndex):
             self._write_snapshot(index)
 
     def _encode(self, texts: list[str]) -> np.ndarray:
